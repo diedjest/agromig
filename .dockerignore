@@ -1,0 +1,8 @@
+**
+!agromig/
+!agromig/**
+!packaging/
+!packaging/**
+!requirements-windows.txt
+**/__pycache__/
+**/*.py[cod]

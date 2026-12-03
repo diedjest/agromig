@@ -3,14 +3,29 @@
 import os
 import platform
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 from PyInstaller.__main__ import run
+from PyInstaller.archive.readers import CArchiveReader
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "pyinstaller"
 DIST = ROOT / "dist" / "windows-x64"
+MIGRATIONS = ROOT / "agromig" / "migrations"
+
+
+def verify_bundle(binary):
+    resources = {
+        "PySide6/plugins/platforms/qwindows.dll",
+        "PySide6/translations/qtbase_ru.qm",
+        *(f"agromig/migrations/{migration.name}" for migration in MIGRATIONS.glob("*.sql")),
+    }
+    archive = CArchiveReader(str(binary))
+    missing = resources - {name.replace("\\", "/") for name in archive.toc}
+    if missing:
+        raise SystemExit(f"{binary.name}: missing {', '.join(sorted(missing))}")
 
 
 def main():
@@ -19,6 +34,9 @@ def main():
 
     os.chdir(ROOT)
     os.environ.setdefault("PYINSTALLER_CONFIG_DIR", str(BUILD / "cache"))
+    qt_package = Path(find_spec("PySide6").origin).parent
+    windows_plugin = qt_package / "plugins" / "platforms" / "qwindows.dll"
+    russian_translation = qt_package / "translations" / "qtbase_ru.qm"
     for name, entry_point in (
         ("MigJournal", "journal_entry.py"),
         ("MigAdvisor", "advisor_entry.py"),
@@ -30,9 +48,13 @@ def main():
             "--workpath", str(BUILD),
             "--specpath", str(BUILD),
             "--distpath", str(DIST),
-            "--add-data", f"{ROOT / 'agromig' / 'migrations'}:agromig/migrations",
+            "--add-data", f"{MIGRATIONS}:agromig/migrations",
+            # Wine may be missing Windows system libraries needed by Qt's probe.
+            "--add-binary", f"{windows_plugin}:PySide6/plugins/platforms",
+            "--add-data", f"{russian_translation}:PySide6/translations",
             str(ROOT / "packaging" / entry_point),
         ])
+        verify_bundle(DIST / f"{name}.exe")
     print(f"Готовые программы: {DIST}")
 
 
