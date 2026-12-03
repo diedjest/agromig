@@ -20,6 +20,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .combo_style import COMBO_POPUP_STYLE
+
+
 JOURNAL_STYLE = """
 QMainWindow, QWidget#body, QWidget#scrollContent, QScrollArea, QWidget#qt_scrollarea_viewport {
     background: #f3f2ec;
@@ -48,12 +51,13 @@ QFrame[card="true"] { background: #fff; border: 1px solid #d6e0d8; border-radius
 QFrame[card="true"] QLabel { background: transparent; }
 QLabel#cardTitle { font-size: 15pt; font-weight: 650; }
 QLineEdit, QComboBox, QSpinBox {
-    background: #fafbf8; border: 1px solid #d2ded5; border-radius: 5px;
-    padding: 6px 8px; selection-background-color: #116657;
+    background: #fafbf8; color: #203732; border: 1px solid #d2ded5; border-radius: 5px;
+    padding: 6px 8px; selection-background-color: #116657; selection-color: #FFFFFF;
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QTableWidget:focus {
     border: 1px solid #116657;
 }
+QComboBox:disabled { background: #edf1ec; color: #51645c; }
 QPushButton {
     background: #fff; border: 1px solid #bfd0c5; border-radius: 6px;
     padding: 7px 12px; font-weight: 600;
@@ -78,7 +82,7 @@ QHeaderView::section {
     background: #edf2eb; color: #304941; font-weight: 600; padding: 7px 8px;
     border: 0; border-bottom: 1px solid #d6e0d8;
 }
-"""
+""" + COMBO_POPUP_STYLE
 
 
 def action(text: str, *, primary: bool = False) -> QPushButton:

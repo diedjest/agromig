@@ -25,6 +25,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .combo_style import COMBO_POPUP_STYLE
+
+
 ADVISOR_STYLE = """
 QWidget#advisor { background: #F2F1EB; color: #1B332F; }
 QWidget#advisor QLabel { color: #1B332F; background: transparent; }
@@ -55,12 +58,12 @@ QWidget#advisor QScrollArea QWidget#advisorScrollContents { background: transpar
 QWidget#advisor QLineEdit, QWidget#advisor QComboBox, QWidget#advisor QDateTimeEdit {
     background: #F7F9F6; color: #1B332F; border: 1px solid #CDD9D0;
     border-radius: 6px; min-height: 30px; padding: 3px 8px;
-    selection-background-color: #166957;
+    selection-background-color: #116657; selection-color: #FFFFFF;
 }
 QWidget#advisor QLineEdit:focus, QWidget#advisor QComboBox:focus,
 QWidget#advisor QDateTimeEdit:focus { border-color: #177765; }
 QWidget#advisor QLineEdit:disabled, QWidget#advisor QComboBox:disabled,
-QWidget#advisor QDateTimeEdit:disabled { background: #EDF0EB; color: #61736B; }
+QWidget#advisor QDateTimeEdit:disabled { background: #EDF0EB; color: #51645C; }
 QWidget#advisor QPushButton {
     background: #FFFFFF; color: #1B332F; border: 1px solid #B9CEC1;
     border-radius: 6px; min-height: 29px; padding: 5px 13px; font-weight: 600;
@@ -90,7 +93,7 @@ QWidget#advisor QHeaderView::section {
     color: #274B3E; background: #EBF3EE; padding: 6px; border: 0;
     border-bottom: 1px solid #D5DDD4; font-weight: 600;
 }
-"""
+""" + COMBO_POPUP_STYLE
 
 
 def heading(text: str, kind: str = "section") -> QLabel:
