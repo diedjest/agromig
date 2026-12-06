@@ -1,4 +1,4 @@
-"""Build two standalone Windows executables from the same desktop package."""
+"""Сборка отдельных EXE для журнала и советчика из общего пакета приложений."""
 
 import os
 import platform
@@ -17,6 +17,7 @@ MIGRATIONS = ROOT / "agromig" / "migrations"
 
 
 def verify_bundle(binary):
+    """Проверяет, что в EXE попали драйвер окна Qt, русский перевод и миграции базы."""
     resources = {
         "PySide6/plugins/platforms/qwindows.dll",
         "PySide6/translations/qtbase_ru.qm",
@@ -49,7 +50,7 @@ def main():
             "--specpath", str(BUILD),
             "--distpath", str(DIST),
             "--add-data", f"{MIGRATIONS}:agromig/migrations",
-            # Wine may be missing Windows system libraries needed by Qt's probe.
+            # Под Wine Qt не всегда находит оконный модуль автоматически, поэтому включаем его явно.
             "--add-binary", f"{windows_plugin}:PySide6/plugins/platforms",
             "--add-data", f"{russian_translation}:PySide6/translations",
             str(ROOT / "packaging" / entry_point),

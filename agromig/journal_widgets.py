@@ -1,3 +1,5 @@
+"""Стиль журнала, общие поля ввода и преобразование измерений для хранения."""
+
 from __future__ import annotations
 
 import math
@@ -143,6 +145,7 @@ def scroll(content: QWidget) -> QScrollArea:
 def number(field: QLineEdit, caption: str, minimum: float | None = None,
            maximum: float | None = None, *, open_upper: bool = False,
            units: dict[str, float] | None = None) -> float | None:
+    """Читает число, пересчитывает введённую единицу и проверяет допустимый диапазон."""
     value = field.text().strip().casefold()
     if not value:
         return None
@@ -185,6 +188,7 @@ def read_date(field: QLineEdit) -> str:
 
 
 def read_time(field: QLineEdit, caption: str) -> str | None:
+    """Возвращает время в ISO 8601 со смещением. Без смещения берёт местное время."""
     value = field.text().strip()
     if not value:
         return None
@@ -217,6 +221,7 @@ def show_date(value: str | date | None) -> str:
 
 
 def show_time(value: str | datetime | None) -> str:
+    """Показывает сохранённое время в часовом поясе компьютера."""
     if not value:
         return ""
     try:
@@ -229,6 +234,7 @@ def show_time(value: str | datetime | None) -> str:
 
 
 class RecordTable(QTableWidget):
+    """Таблица просмотра, которая при двойном щелчке передаёт номер строки."""
     row_opened = Signal(int)
 
     def __init__(self, headers: list[str], *, min_height: int = 170):

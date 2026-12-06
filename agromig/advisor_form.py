@@ -1,3 +1,5 @@
+"""Поля сценария, правила выбора культуры и преобразование ввода для расчёта."""
+
 from __future__ import annotations
 
 import math
@@ -81,6 +83,7 @@ _PRESSURE_FIELDS = {
 
 
 class AdvisorForm(QWidget):
+    """Хранит ввод поверх снимка замеров и передаёт действия в главное окно."""
     changed = Signal()
     import_requested = Signal()
     limits_requested = Signal()
@@ -187,6 +190,7 @@ class AdvisorForm(QWidget):
         rows.extend((f"{prefix}{key}", key) for key in values if key)
         if current and current not in values:
             rows.append((f"{prefix}{current}", current))
+        # Перезаполнение зависимого списка входит в текущую правку и не создаёт новую.
         with QSignalBlocker(widget):
             add_choice(widget, rows, selected=current)
 
@@ -201,7 +205,7 @@ class AdvisorForm(QWidget):
         purpose = self.purpose.currentData()
         if crop not in catalog.CROPS or purpose == "Семенное":
             return ()
-        # A known technological use can be recorded before the final destination of the lot is known.
+        # Если назначение партии ещё неизвестно, подставляем правила пищевого профиля для списка применений.
         rule_purpose = "Пищевое" if purpose in (None, "Не указано") else purpose
         return tuple(
             use for use in catalog.USES if use and any(
@@ -323,6 +327,7 @@ class AdvisorForm(QWidget):
             add_field(grid, row, column, title, field)
 
     def _notify(self, *_: Any) -> None:
+        """Преобразует сигналы полей в событие редактирования сценария."""
         if not self._filling:
             if not self._snapshot.get("sample_id") and hasattr(self, "source"):
                 self._show_manual_source()
@@ -334,6 +339,7 @@ class AdvisorForm(QWidget):
         )
 
     def set_mode(self, mode: str) -> None:
+        """Хранит отдельный ввод уставок для подбора и прямого прогноза."""
         if self._mode != mode:
             self._saved_controls[self._mode] = {key: field.text() for key, field in self.control_fields.items()}
             restored = self._saved_controls.get(mode, {})
@@ -362,6 +368,7 @@ class AdvisorForm(QWidget):
         *,
         source_label: str | None = None,
     ) -> None:
+        """Заполняет форму из снимка, временно отключая реакцию на ввод."""
         self._filling = True
         try:
             self._mode = mode
@@ -429,6 +436,7 @@ class AdvisorForm(QWidget):
         self._notify()
 
     def values(self, mode: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Возвращает условия и уставки в формате расчётного модуля."""
         inputs = deepcopy(self._snapshot)
         inputs.update({
             "machine_model": self.machine_model.currentData(),
@@ -452,6 +460,7 @@ class AdvisorForm(QWidget):
         }
         inputs["pressure_reference"] = pressure_reference if any(v is not None for v in pressure_reference.values()) else None
         if self._snapshot.get("sample_id"):
+            # Правки замеров относятся к сценарию. Сохраняем их перечень и ссылку на пробу.
             edited = set(self._snapshot.get("edited_measurements") or ())
             edited.update(key for key in _MEASURED_FIELDS if inputs.get(key) != self._snapshot.get(key))
             inputs["edited_measurements"] = sorted(edited)
@@ -464,6 +473,7 @@ class AdvisorForm(QWidget):
             if value is not None:
                 settings[key] = value
         if mode == "recommend":
+            # При подборе заполненные регуляторы фиксируются на введённых значениях.
             inputs["fixed_settings"] = settings
             return inputs, {}
         settings["layer_mm"] = inputs["layer_mm"]

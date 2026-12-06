@@ -1,9 +1,11 @@
+-- Постоянный идентификатор карточки связывает её редакции. В списке по умолчанию видна текущая.
 CREATE TABLE records (
     id uuid PRIMARY KEY,
     kind text NOT NULL CHECK (kind IN ('run','scenario')),
     current_revision integer NOT NULL CHECK (current_revision >= 0)
 );
 
+-- При сохранении добавляется редакция. Сценарий может ссылаться на редакцию прохода на момент подбора.
 CREATE TABLE revisions (
     record_id uuid NOT NULL REFERENCES records(id),
     revision integer NOT NULL CHECK (revision > 0),
@@ -40,10 +42,12 @@ CREATE TABLE intervals (
 CREATE TABLE readings (LIKE intervals INCLUDING ALL);
 ALTER TABLE readings ADD FOREIGN KEY (record_id, revision) REFERENCES revisions;
 
+-- При импорте в советчик выходная влажность исключается уже на уровне выборки проб.
 CREATE VIEW input_samples AS
 SELECT record_id, revision, ordinal, data
 FROM samples WHERE side = 'in';
 
+-- Отчёт привязан к двум конкретным пробам и редакциям, по которым его рассчитали.
 CREATE TABLE comparisons (
     id uuid PRIMARY KEY,
     run_id uuid NOT NULL,

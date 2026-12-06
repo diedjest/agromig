@@ -16,6 +16,8 @@ USES = ("", "На помол", "На солод", "Для масла")
 
 @dataclass(frozen=True)
 class Zone:
+    """Рабочая зона, её длина в метрах и номинальный расход воздуха в м³/ч."""
+
     label: str
     length_m: float
     nominal_air_m3h: float
@@ -24,6 +26,8 @@ class Zone:
 
 @dataclass(frozen=True)
 class Counter:
+    """Геометрия и максимальная скорость из настроек счётчика СП310."""
+
     width_m: float
     max_speed_mh: float
     chain_m: float
@@ -31,6 +35,8 @@ class Counter:
 
 @dataclass(frozen=True)
 class Passport:
+    """Доступные паспортные данные. Для неполных паспортов зоны могут отсутствовать."""
+
     code: str
     source: str
     width_m: float | None = None
@@ -44,6 +50,7 @@ class Passport:
 
 
 def _passport(code, width, hot, hot_flow, cool, cool_flow, speed, chain, power, second=None):
+    """Создаёт зоны в порядке движения зерна и включает досушку при наличии данных."""
     zones = (Zone("Сушка", hot, hot_flow),)
     if second is not None:
         zones += (Zone("Досушка", *second),)
@@ -80,6 +87,8 @@ MODELS = {
     "N": _passport("N", 3.450, 23.340, 180000, 11.360, 94000, 138, 58, 6400, (12.480, 55000)),
 }
 
+# Явно связанные марки используют зоны буквенной модели. Параметры счётчика
+# сохраняются отдельно, чтобы показать расхождение шкал при неизвестной калибровке.
 for _code, _width, _speed, _chain in (
     ("6", 2, 72, 20), ("8", 2.5, 72, 20), ("12(D)", 2.5, 72, 21),
     ("15", 3.1, 72, 23.5), ("18(F)", 3.1, 78, 23.5), ("24(H)", 3.5, 78, 27),
@@ -119,6 +128,8 @@ _SUNFLOWER = _isotherm("sunflower", "Типовой подсолнечник", 0
 
 @dataclass(frozen=True)
 class Crop:
+    """Группа технологических правил и доступные физические профили культуры."""
+
     group: str
     profiles: tuple[Isotherm, ...] = ()
     small_seed: bool = False
@@ -153,6 +164,7 @@ _USE_ALIASES = {"помол": "На помол", "солод": "На солод"
 
 
 def model_for(value: str) -> Passport:
+    """Находит паспорт по коду модели с учётом написания «МИГ» и похожих букв."""
     code = str(value).strip().upper()
     name = code.removeprefix("МИГ").removeprefix("MIG").strip(" -‑–")
     name = name.translate(str.maketrans("АВСЕНКМ", "ABCEHKM"))
@@ -190,6 +202,7 @@ def variants_for(crop: str) -> tuple[str, ...]:
 
 
 def profile_for(crop: str, variant: str) -> Isotherm | None:
+    """Выбирает изотерму по названию или идентификатору, при пустом выборе берёт первую."""
     profiles = CROPS[crop].profiles
     name = str(variant or "").strip().casefold()
     return next(
@@ -200,6 +213,8 @@ def profile_for(crop: str, variant: str) -> Isotherm | None:
 
 @dataclass(frozen=True)
 class Rule:
+    """Строка руководства с областью применения, ограничением и номером страницы."""
+
     kind: str
     low: float
     high: float
@@ -215,9 +230,11 @@ class Rule:
 
     @property
     def specificity(self) -> tuple[bool, bool, bool, bool]:
+        """Приоритет от технологического применения к группе культур."""
         return bool(self.use), bool(self.crops), bool(self.purpose), bool(self.groups)
 
     def applies(self, crop, purpose, use, moisture) -> bool:
+        """Проверяет описание партии и входную влажность в массовых процентах."""
         return (
             (not self.crops or crop in self.crops)
             and (not self.groups or CROPS[crop].group in self.groups)
@@ -287,8 +304,10 @@ _RULES = (
 
 
 def active_rules(crop, purpose, use, moisture_low, moisture_high) -> dict[str, tuple[Rule, ...]]:
-    """Выбирает наиболее конкретную строку в каждой части диапазона пробы."""
+    """Собирает самые конкретные применимые строки по всему диапазону пробы."""
     points = {moisture_low, moisture_high}
+    # На самой границе могут подходить обе строки. Соседние представимые
+    # значения позволяют проверить отдельные правила по обе стороны порога.
     for threshold in (17.0, 20.0, 30.0):
         if moisture_low <= threshold <= moisture_high:
             for point in (nextafter(threshold, 0), threshold, nextafter(threshold, 100)):
@@ -310,4 +329,5 @@ def active_rules(crop, purpose, use, moisture_low, moisture_high) -> dict[str, t
 
 
 def recirculation_default(crop: str) -> bool:
+    """Выбирает исходное положение канала рекуперации по руководству МИГ."""
     return crop == "Кукуруза" or CROPS[crop].group == "Бобовые"

@@ -1,3 +1,9 @@
+"""Окно инженера для подбора и проверки режимов сушки.
+
+AdvisorForm собирает ввод. Фоновая задача передаёт этот снимок в engine,
+а ResultPanel показывает ответ. Сценарий записывается отдельной командой.
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -64,12 +70,14 @@ def _run_start(run: dict[str, Any]) -> datetime | None:
 
 
 def _planning_time(inputs: dict[str, Any], start: Any = None) -> datetime | None:
+    """Находит самый ранний известный момент для отбора опорного прохода."""
     keys = ("run_started_at", "cutoff", "measured_at", "planned_at")
     times = [_when(value) for value in (start, *(inputs.get(key) for key in keys))]
     return min((value for value in times if value is not None), default=None)
 
 
 def _check_reference(inputs: dict[str, Any], run_id: Any = None, start: Any = None) -> None:
+    """Проверяет принадлежность опоры другому проходу и время её выходной пробы."""
     reference = inputs.get("reference")
     if not reference:
         return
@@ -84,11 +92,13 @@ def _check_reference(inputs: dict[str, Any], run_id: Any = None, start: Any = No
 
 
 class _CalculationSignals(QObject):
+    """Передаёт из фоновой задачи либо словарь результата, либо текст ошибки."""
     succeeded = Signal(object)
     failed = Signal(str)
 
 
 class _Calculation(QRunnable):
+    """Вызывает численную модель в рабочем потоке Qt."""
     def __init__(self, mode: str, inputs: dict[str, Any], settings: dict[str, Any]) -> None:
         super().__init__()
         self.mode = mode
@@ -111,6 +121,11 @@ class _Calculation(QRunnable):
 
 
 class AdvisorWindow(QMainWindow):
+    """Управляет формой сценария, его редакциями и запуском вычислений.
+
+    _dirty означает, что есть изменения для сохранения. _stale означает,
+    что прежний прогноз больше не соответствует текущим условиям.
+    """
     def __init__(self, repository: Any) -> None:
         super().__init__()
         self.repository = repository
@@ -297,6 +312,7 @@ class AdvisorWindow(QMainWindow):
         self._update_header()
 
     def _load(self, record: dict[str, Any]) -> None:
+        """Открывает копию сценария без реакции на сигналы заполнения формы."""
         self._loading = True
         try:
             self.record = deepcopy(record)
@@ -355,6 +371,7 @@ class AdvisorWindow(QMainWindow):
         self.save_button.setEnabled(not self._busy and (not self.record.get("id") or self._dirty))
 
     def _changed(self) -> None:
+        """Помечает правку и скрывает прогноз, рассчитанный по прежним условиям."""
         if self._loading:
             return
         self._save_token = None
@@ -367,6 +384,7 @@ class AdvisorWindow(QMainWindow):
         self._update_header()
 
     def _set_busy(self, busy: bool) -> None:
+        """Блокирует правку и переключение сценария на время расчёта."""
         self._busy = busy
         enabled = not busy
         self.form.setEnabled(enabled)
@@ -402,6 +420,7 @@ class AdvisorWindow(QMainWindow):
         self._set_busy(True)
         calculation = _Calculation(self.mode, inputs, settings)
         self._calculation = calculation
+        # Сигналы ставят обработчики в очередь интерфейса, где можно менять виджеты.
         calculation.signals.succeeded.connect(self._calculation_succeeded, Qt.ConnectionType.QueuedConnection)
         calculation.signals.failed.connect(self._calculation_failed, Qt.ConnectionType.QueuedConnection)
         QThreadPool.globalInstance().start(calculation)
@@ -436,6 +455,7 @@ class AdvisorWindow(QMainWindow):
             self._load({})
 
     def _save(self) -> None:
+        """Сохраняет актуальный вариант или черновик с пустым результатом."""
         try:
             inputs, settings = self.form.values(self.mode)
             if not inputs.get("machine_model"):
@@ -464,6 +484,7 @@ class AdvisorWindow(QMainWindow):
         }
         if previous.get("id"):
             record["id"] = previous["id"]
+        # При повторе после ошибки сохраняем ключ операции до правки данных.
         if self._save_token is None:
             self._save_token = str(uuid4())
         try:
@@ -548,6 +569,7 @@ class AdvisorWindow(QMainWindow):
         return choices[selected] if selected is not None else None
 
     def _import_from_journal(self) -> None:
+        """Подставляет снимок входной пробы с идентификатором редакции прохода."""
         if not self._allow_replacement():
             return
         try:
@@ -574,6 +596,7 @@ class AdvisorWindow(QMainWindow):
         self._dirty = True
 
     def _use_reference(self) -> None:
+        """Выбирает более ранний проход того же экземпляра сушилки для опоры."""
         compatible = {"machine_model": self.form.machine_model.currentData(),
                       "machine_id": self.form.machine_id.text().strip()}
         if not all(compatible.values()):
@@ -712,6 +735,7 @@ class AdvisorWindow(QMainWindow):
             self._open_version(selected["id"], revisions[index]["revision"])
 
     def _attach_to_run(self) -> None:
+        """Сохраняет новую редакцию сценария со ссылкой на выбранный проход."""
         selected = self._selected_record()
         if not selected or selected.get("run_id"):
             return

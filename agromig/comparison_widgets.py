@@ -1,3 +1,5 @@
+"""Форматирование фактических измерений, прогноза и уставок в сравнении."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -52,6 +54,7 @@ def forecast_range(low: Any, high: Any) -> str:
 
 
 def regime_rows(recommended: dict[str, Any], actual: dict[str, Any]) -> list[list[str]]:
+    """Для числовой пары показывает фактическое значение минус выбранное."""
     rows = []
     for key, title, unit in CONTROLS:
         left, right = recommended.get(key), actual.get(key)
@@ -66,6 +69,7 @@ def regime_rows(recommended: dict[str, Any], actual: dict[str, Any]) -> list[lis
 
 
 class ComparisonDetails(QWidget):
+    """Использует один формат для просмотра факта, расчёта и архива."""
     def __init__(self) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
@@ -113,6 +117,7 @@ class ComparisonDetails(QWidget):
         widget.setMaximumHeight(content + 4)
 
     def render(self, result: dict[str, Any]) -> None:
+        """Показывает обе оценки влажности, замер, интервалы и причины исключения."""
         actual = result.get("actual") or {}
         recommended = result.get("recommended") or {}
         predicted = result.get("actual_prediction") or {}
@@ -158,6 +163,7 @@ class ComparisonDetails(QWidget):
             target_text += " · замер в допуске" if target_hit else " · замер вне допуска"
         gap = result.get("interval_gap")
         overlap = ("Интервалы пересекаются" if gap == 0 else f"Разрыв {text(gap, ' п. п.', 2)}") if gap is not None else "—"
+        # До проверки режима доступна разница между временем отбора проб.
         actual_time = result.get("elapsed_min")
         if actual_time is None:
             actual_time = result.get("sample_delta_min")

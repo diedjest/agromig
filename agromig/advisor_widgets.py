@@ -1,3 +1,5 @@
+"""Общие виджеты расчёта и сравнения, форматирование чисел и времени."""
+
 from __future__ import annotations
 
 import math
@@ -158,6 +160,7 @@ def add_field(grid: QGridLayout, row: int, column: int, title: str, widget: QWid
 
 
 def add_choice(combo: QComboBox, rows: Iterable[tuple[str, Any]], selected: Any = None) -> None:
+    """Заполняет список видимыми названиями и значениями для логики приложения."""
     combo.clear()
     for label, key in rows:
         combo.addItem(label, key)
@@ -178,6 +181,7 @@ def text(value: Any, suffix: str = "", precision: int | None = None) -> str:
 
 
 def set_number(field: QLineEdit, value: Any) -> None:
+    """Выводит число в редактируемое поле с запятой и без округления."""
     if isinstance(value, float):
         rendered = repr(value).replace(".", ",")
         if rendered.endswith(",0"):
@@ -188,6 +192,7 @@ def set_number(field: QLineEdit, value: Any) -> None:
 
 
 def number(field: QLineEdit, *, minimum: float | None = None, maximum: float | None = None) -> float | None:
+    """Разбирает конечное число. Пустое поле возвращает None."""
     source = field.text().strip()
     if not source:
         return None
@@ -209,6 +214,7 @@ def date_edit() -> QDateTimeEdit:
     field = QDateTimeEdit(QDateTime.currentDateTime())
     field.setCalendarPopup(True)
     field.setDisplayFormat("dd.MM.yyyy HH:mm")
+    # Минимальное значение хранит состояние «Время не указано».
     field.setMinimumDateTime(QDateTime.fromString("1900-01-01T00:00:00", Qt.DateFormat.ISODate))
     field.setSpecialValueText("Время не указано")
     return field
@@ -222,6 +228,7 @@ def set_date(field: QDateTimeEdit, value: Any) -> None:
 
 
 def date_value(field: QDateTimeEdit) -> str | None:
+    """Возвращает введённое время в ISO 8601 с местным смещением."""
     dt = field.dateTime()
     if dt == field.minimumDateTime():
         return None

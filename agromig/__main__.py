@@ -7,6 +7,7 @@ from .repository import Repository
 
 
 def main(argv=None):
+    """Подключает выбранное рабочее место к общей базе и запускает цикл событий Qt."""
     parser = argparse.ArgumentParser(description="Рабочие места зерносушилки МИГ")
     parser.add_argument("workplace", choices=("journal", "advisor", "stop-local"))
     args = parser.parse_args(argv)

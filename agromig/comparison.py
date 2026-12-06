@@ -1,3 +1,9 @@
+"""Диалог сравнения для журнала и расчёта режимов.
+
+Диалог связывает выбранные редакции, две пробы и сохранённый сценарий.
+verification строит сравнение, репозиторий хранит результат для сводки.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -52,6 +58,7 @@ _SUMMARY_HEADERS = ["Культура / назначение / модель", "�
 
 
 def _filled(combo: QComboBox, choices: Iterable[tuple[str, Any]], selected: Any = None) -> None:
+    """Обновляет список без сигналов, пока связанные поля ещё заполняются."""
     with QSignalBlocker(combo):
         add_choice(combo, choices, selected=selected)
 
@@ -85,6 +92,7 @@ def _sample_label(sample: dict[str, Any]) -> str:
 
 
 def _unique_pairs(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Оставляет первую запись каждой пары проб в порядке выдачи архива."""
     unique = {}
     for row in rows:
         key = (row.get("run_id"), row.get("inlet_id"), row.get("outlet_id"),
@@ -98,6 +106,7 @@ def _share(count: int, total: int) -> str:
 
 
 def _summary(rows: list[dict[str, Any]]) -> list[list[str]]:
+    """Сводит сохранённые проверки по культуре, назначению и модели сушилки."""
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for row in _unique_pairs(rows):
         group = (row.get("crop") or "Культура не указана", row.get("purpose") or "Назначение не указано",
@@ -106,6 +115,7 @@ def _summary(rows: list[dict[str, Any]]) -> list[list[str]]:
     result = []
     for (crop, purpose, model), group in sorted(groups.items()):
         comparable = [row for row in group if row.get("comparable") and row.get("signed_error") is not None]
+        # Общий счётчик включает исключённые пары, а показатели точности берут сопоставимые.
         errors = [row["signed_error"] for row in comparable]
         gaps = [row["interval_gap"] for row in comparable if row.get("interval_gap") is not None]
         hits = [row["target_hit"] for row in comparable if row.get("target_hit") is not None]
@@ -120,6 +130,7 @@ def _summary(rows: list[dict[str, Any]]) -> list[list[str]]:
 
 
 class ComparisonDialog(QDialog):
+    """Показывает факт, выполняет сравнение и открывает сохранённые проверки."""
     def __init__(self, repo: Any, run_id: str | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.repo = repo
@@ -273,6 +284,7 @@ class ComparisonDialog(QDialog):
         self._run_changed()
 
     def _run_changed(self) -> None:
+        """Загружает редакции прохода и связанные версии сценариев."""
         current = self.run_selector.currentData()
         self._run_versions = []
         self._scenario_versions = []
@@ -313,6 +325,7 @@ class ComparisonDialog(QDialog):
         return sorted(rows, key=lambda version: str(version.get("saved_at") or ""), reverse=True)
 
     def _revision_changed(self) -> None:
+        """Собирает входные и выходные пробы выбранной редакции."""
         chosen = self.revision_selector.currentData()
         self._run = next((row for row in self._run_versions if row["revision"] == chosen), {})
         self._inlets = {s["id"]: s for s in self._run.get("samples", []) if s.get("side") == "in"}
@@ -329,6 +342,7 @@ class ComparisonDialog(QDialog):
         self._pair_changed()
 
     def _pair_changed(self) -> None:
+        """Сбрасывает подтверждение оператора при выборе другой пары."""
         with QSignalBlocker(self.same_portion):
             self.same_portion.setChecked(False)
         self._update_preview()
@@ -362,6 +376,7 @@ class ComparisonDialog(QDialog):
         return preview
 
     def _update_preview(self) -> None:
+        """Показывает имеющиеся данные и сбрасывает расчёт прежнего выбора."""
         self._result = {}
         self.save_button.setEnabled(False)
         run, scenario, inlet, outlet = self._current()
@@ -390,6 +405,7 @@ class ComparisonDialog(QDialog):
         self.details.render(preview)
 
     def _compare(self) -> None:
+        """Сравнивает выбранную пару и готовит результат к отдельному сохранению."""
         self.run_message.clear()
         run, scenario, inlet, outlet = self._current()
         if not scenario:
@@ -490,6 +506,7 @@ class ComparisonDialog(QDialog):
             row for row in self._archive
             if all(selected is None or row.get(key) == selected for key, selected in filters.items())
         ]
+        # Для архива и расчётов до выходной пробы строятся отдельные таблицы.
         for retrospective, view in self.summary_tables.items():
             subset = [row for row in relevant if bool(row.get("retrospective", True)) is retrospective]
             fill_table(view, _summary(subset))

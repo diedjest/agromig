@@ -44,6 +44,7 @@ def _bin_dir():
 
 @contextmanager
 def _startup_lock(home):
+    """Одновременно создавать или запускать одну локальную базу может только один процесс."""
     with (home / "startup.lock").open("a+b") as lock:
         lock.seek(0, 2)
         if lock.tell() == 0:
@@ -83,6 +84,7 @@ def _command(directory, name, *args, check=True):
 
 
 def local_dsn(home=None):
+    """Подготавливает локальный сервер и возвращает параметры подключения для обоих приложений."""
     home = Path(home or data_home())
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
     binary = _bin_dir()
@@ -90,6 +92,7 @@ def local_dsn(home=None):
     settings_path = home / "connection.json"
     with _startup_lock(home):
         if not settings_path.exists():
+            # Сохраняем порт и учётные данные при первом запуске. Второе окно прочитает тот же файл.
             if cluster.exists():
                 raise RuntimeError("В каталоге уже есть база без файла подключения. Проверьте AGROMIG_DATA_DIR.")
             with socket.socket() as sock:
@@ -120,6 +123,7 @@ def local_dsn(home=None):
 
 
 def stop_local(home=None):
+    """Останавливает экземпляр PostgreSQL из указанного каталога данных приложения."""
     home = Path(home or data_home())
     cluster = home / "cluster"
     if not (cluster / "PG_VERSION").is_file():

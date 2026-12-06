@@ -1,3 +1,9 @@
+"""Окно оператора для регистрации проходов, проб, показаний и уставок.
+
+JournalWindow показывает проходы из репозитория и открывает PassCard.
+Карточка собирает изменения в форме и сохраняет их одной редакцией.
+"""
+
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
@@ -49,6 +55,7 @@ PANEL_UNITS = {
 
 
 def pass_status(run: dict) -> str:
+    """Определяет этап прохода по влажности в пробах и отметке о закрытии."""
     sides = {s["side"] for s in run.get("samples", []) if s.get("moisture") is not None}
     if run.get("closed"):
         return STATUS_CLOSED
@@ -77,6 +84,7 @@ def select_choice(field: QComboBox, value: str | None) -> None:
 
 
 class JournalWindow(QMainWindow):
+    """Переключает журнал, карточку и справочники, открывает диалог сравнения."""
     def __init__(self, repository):
         super().__init__()
         self.repo = repository
@@ -242,6 +250,7 @@ class JournalWindow(QMainWindow):
         self._filter_runs()
 
     def _filter_runs(self) -> None:
+        """Фильтрует загруженные проходы и сохраняет соответствие строк записям."""
         search = self.filter_search.text().strip().casefold()
         try:
             first = read_date(self.filter_from) if self.filter_from.text().strip() else ""
@@ -349,6 +358,7 @@ class JournalWindow(QMainWindow):
 
 
 class PassCard(QWidget):
+    """Редактирует рабочую копию прохода с привязкой к сохранённой редакции."""
     def __init__(self, repo, run: dict, runs: list[dict], parent: JournalWindow):
         super().__init__()
         self.setObjectName("body")
@@ -358,6 +368,7 @@ class PassCard(QWidget):
         self.journal = parent
         self.dirty = False
         self.operation_id: str | None = None
+        # Диалоги меняют локальные списки. self.run остаётся основанием для сохранения.
         self.intervals = [dict(record) for record in run.get("intervals", [])]
         self.readings = [dict(record) for record in run.get("readings", [])]
         self.additional_samples: list[dict] = []
@@ -610,6 +621,7 @@ class PassCard(QWidget):
             field.setText(display(run.get(key)))
         for entry in self.sample_forms.values():
             entry.load(None)
+        # В основных полях показываем по первой неповторной пробе с каждой стороны.
         found_sides = set()
         for sample in run.get("samples", []):
             side = sample.get("side")
@@ -625,6 +637,7 @@ class PassCard(QWidget):
         self._show_saved()
 
     def _mark_dirty(self, *_args) -> None:
+        """Отмечает правку и сбрасывает ключ повтора для прежнего набора данных."""
         self.operation_id = None
         self.dirty = True
         if hasattr(self, "notice"):
@@ -786,6 +799,7 @@ class PassCard(QWidget):
         self._refresh_readings()
 
     def _edit_temperatures(self, group: str | None = None, row: int | None = None) -> None:
+        """Открывает связанные строки одной пары датчиков в общем редакторе."""
         matching = []
         if row is not None:
             old = self.readings[row]
@@ -812,6 +826,7 @@ class PassCard(QWidget):
             refresh()
 
     def _refresh_events(self) -> None:
+        """Сводит текущие поля проб, интервалы и показания в одну хронологию."""
         if not hasattr(self, "events"):
             return
         samples = [*self.additional_samples]
@@ -852,6 +867,7 @@ class PassCard(QWidget):
         ])
 
     def _open_revision(self, row: int) -> None:
+        """Показывает сохранённый снимок редакции в отдельном окне."""
         if not 0 <= row < len(self.versions):
             return
         version = self.versions[row]["revision"]
@@ -903,6 +919,7 @@ class PassCard(QWidget):
         dialog.exec()
 
     def _collect(self) -> dict:
+        """Собирает значения формы, сохраняя идентификатор и номер исходной редакции."""
         model = self.machine_model.currentData()
         machine = self.machine_id.currentText().strip()
         lot = self.lot.text().strip()
@@ -935,6 +952,7 @@ class PassCard(QWidget):
         return "Обновлены данные прохода"
 
     def _save(self) -> None:
+        """Сохраняет редакцию. При ошибке введённые данные остаются в карточке."""
         if self.run.get("revision") and not self.dirty:
             self._show_saved()
             return
@@ -944,6 +962,7 @@ class PassCard(QWidget):
             self.notice.setText(str(exc))
             QMessageBox.warning(self, "Проверьте данные", str(exc))
             return
+        # Повтор без правок использует тот же ключ, если ответ базы потерялся.
         if self.operation_id is None:
             self.operation_id = str(uuid4())
         try:
@@ -980,6 +999,7 @@ class PassCard(QWidget):
         self._refresh_context()
 
     def _show_revision_conflict(self) -> None:
+        """Показывает номер и автора новой редакции для ручной сверки."""
         if not self.run.get("id"):
             return
         self._refresh_history()
@@ -996,6 +1016,7 @@ class PassCard(QWidget):
         self.conflict.show()
 
     def can_leave(self) -> bool:
+        """Разрешает закрытие после сохранения или явного отказа от изменений."""
         if not self.dirty:
             return True
         choice = QMessageBox.question(
@@ -1014,6 +1035,7 @@ def _with_unit(value, unit: str) -> str:
 
 
 def _chronology(at) -> datetime:
+    """Приводит времена к UTC для сортировки, отсутствующие ставит в конец."""
     if at is None:
         return datetime.max.replace(tzinfo=timezone.utc)
     try:

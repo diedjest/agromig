@@ -1,3 +1,9 @@
+"""Редакторы проб, интервалов уставок и отдельных показаний журнала.
+
+Подтверждённое значение диалога попадает в карточку прохода. Запись всех
+изменений в репозиторий выполняет кнопка сохранения карточки.
+"""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -88,6 +94,7 @@ def reading_name(channel: str) -> str:
 
 
 class SampleFields(QWidget):
+    """Повторно используемые поля основной или дополнительной пробы зерна."""
     changed = Signal()
 
     def __init__(self, side: str, *, detailed: bool = False):
@@ -143,6 +150,7 @@ class SampleFields(QWidget):
         self.repeat.setChecked(bool(self.sample.get("repeat")))
 
     def collect(self) -> dict | None:
+        """Возвращает данные пробы или None, если значимые поля пусты."""
         moisture = number(self.fields["moisture"], "Влажность зерна", 0, 100, open_upper=True)
         grain_temp = number(self.fields["grain_temp"], "Температура зерна")
         at = read_time(self.fields["time"], "Время отбора")
@@ -151,6 +159,7 @@ class SampleFields(QWidget):
         source = self.fields["source"].text().strip()
         if moisture is None and grain_temp is None and at is None and not location:
             return None
+        # Для записанной влажности берём 1,5 п. п., если погрешность не введена.
         if moisture is not None and error is None:
             error = 1.5
         return {
@@ -161,6 +170,7 @@ class SampleFields(QWidget):
 
 
 class _Editor(QDialog):
+    """Сохраняет результат проверки в payload и держит диалог открытым при ошибке."""
     def __init__(self, title: str, parent: QWidget):
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -193,6 +203,7 @@ class _Editor(QDialog):
 
 
 class SampleDialog(_Editor):
+    """Редактирует отдельную пробу вместе с местом отбора, источником и типом."""
     def __init__(self, sample: dict | None, parent: QWidget):
         super().__init__("Проба зерна", parent)
         self.side = combo(SIDES, sample.get("side") if sample else "in")
@@ -213,6 +224,7 @@ class SampleDialog(_Editor):
 
 
 class ModeDialog(_Editor):
+    """Редактирует интервал фактически выставленных уставок и фазу работы."""
     def __init__(self, value: dict | None, parent: QWidget):
         super().__init__("Фактически выставленные уставки", parent)
         self.setMinimumWidth(740)
@@ -274,9 +286,11 @@ class ModeDialog(_Editor):
 
 
 class TemperatureDialog(_Editor):
+    """Вводит показания левого, правого датчиков и отдельное среднее с панели."""
     def __init__(self, group: str | None, values: list[dict], parent: QWidget):
         super().__init__("Парные датчики температуры", parent)
         original = values[0] if values else {}
+        # Один идентификатор позволяет повторно открыть показания как одну группу.
         self.record_group = original.get("reading_group") or str(uuid4())
         self.original = {value["channel"].rpartition("_")[2]: value for value in values}
         self.group = combo(TEMPERATURE_GROUPS, group)
@@ -304,6 +318,7 @@ class TemperatureDialog(_Editor):
         self.actions()
 
     def _show_average(self) -> None:
+        """Показывает вычисленное среднее для справки рядом с исходными числами."""
         try:
             left = number(self.temps["left"], "Слева")
             right = number(self.temps["right"], "Справа")
@@ -333,6 +348,7 @@ class TemperatureDialog(_Editor):
 
 
 class ObservationDialog(_Editor):
+    """Вводит значение прибора с единицей, временем, источником и местом замера."""
     def __init__(self, value: dict | None, parent: QWidget):
         super().__init__("Фактическое показание", parent)
         self.original = value or {}

@@ -19,7 +19,7 @@ class RepositoryError(ValueError):
 
 
 class RevisionConflictError(RepositoryError):
-    pass
+    """Между открытием и сохранением карточки другое окно записало новую редакцию."""
 
 
 INPUT_FIELDS = (
@@ -101,6 +101,7 @@ class Repository:
 
     @contextmanager
     def _transaction(self):
+        """Даёт операции один курсор. При исключении PostgreSQL откатывает всю запись."""
         conn = None
         try:
             conn = psycopg2.connect(self.dsn, connect_timeout=5)
@@ -117,7 +118,9 @@ class Repository:
                 conn.close()
 
     def initialize(self):
+        """Применяет пропущенные SQL-миграции по порядку при запуске любого из окон."""
         with self._transaction() as cur:
+            # При одновременном запуске журнал и советчик должны создавать таблицы по очереди.
             cur.execute("SELECT pg_advisory_xact_lock(1283350201)")
             cur.execute("SELECT to_regclass('agromig_app.schema_versions')")
             if cur.fetchone()[0] is None:
@@ -150,7 +153,7 @@ class Repository:
             params.append(_uuid(linked))
         header = "v.header"
         if inputs_only:
-            # Only known inlet fields cross the planning boundary, even for an archived run.
+            # Даже для завершённого прохода планировщик получает только условия на входе.
             header = "jsonb_build_object(" + ",".join(f"'{k}',v.header->'{k}'" for k in INPUT_FIELDS) + ")"
         extras = []
         if kind == "run":
@@ -174,6 +177,7 @@ class Repository:
         return rows[0]
 
     def _save(self, kind, data, operation_id):
+        """Добавляет редакцию прохода или сценария и возвращает её вместе с номером."""
         payload = deepcopy(data)
         operation = _uuid(operation_id or uuid4())
         digest = hashlib.sha256(json.dumps(payload, sort_keys=True, allow_nan=False,
@@ -186,6 +190,7 @@ class Repository:
         elif not isinstance(payload.get("inputs"), dict) or not isinstance(payload.get("result"), dict):
             raise RepositoryError("Для сохранения варианта требуются входные данные и расчёт.")
         with self._transaction() as cur:
+            # Идентификатор операции отличает повтор той же отправки от нового редактирования.
             cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (operation,))
             cur.execute("SELECT record_id::text,revision,request_hash FROM revisions WHERE operation_id=%s",
                         (operation,))
@@ -195,6 +200,7 @@ class Repository:
                     raise RepositoryError("Идентификатор повторной отправки относится к другой записи.")
                 return self._one(cur, kind, prior[0], prior[1])
             cur.execute("INSERT INTO records VALUES(%s,%s,0) ON CONFLICT (id) DO NOTHING", (rid, kind))
+            # Под блокировкой сверяем номер, который видел оператор, с текущим номером в базе.
             cur.execute("SELECT kind,current_revision FROM records WHERE id=%s FOR UPDATE", (rid,))
             if cur.fetchone() != (kind, expected):
                 raise RevisionConflictError("Карточка уже изменена. Откройте свежую редакцию и сверьте исправления.")
@@ -261,6 +267,7 @@ class Repository:
             return self._read(cur, "scenario", scenario_id, history=True)
 
     def input_snapshot(self, run_id, revision=None, sample_id=None):
+        """Собирает вход для расчёта из одной пробы. При нескольких пробах нужен её идентификатор."""
         with self._transaction() as cur:
             run = self._one(cur, "run", run_id, revision, inputs_only=True)
         samples = [s for s in run["samples"] if s.get("moisture") is not None
@@ -279,6 +286,7 @@ class Repository:
         return reference_snapshot(self, self.get_run(run_id), sample_id)
 
     def save_comparison(self, result):
+        """Сохраняет отчёт с точными редакциями прохода и сценария; одинаковый отчёт имеет один ключ."""
         content = json.dumps(result, sort_keys=True, ensure_ascii=False, allow_nan=False)
         cid = str(uuid5(NAMESPACE_URL, "agromig:comparison:" + content))
         with self._transaction() as cur:

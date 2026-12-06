@@ -1,4 +1,9 @@
-"""Подбор уставок и прямой прогноз для устойчивого прохода зерна."""
+"""Подбор уставок и прямой прогноз для устойчивого прохода зерна.
+
+Формулы обмена воды и энергии находятся в physics.py, паспорта и ограничения
+руководства — в catalog.py. Публичные функции возвращают словари для интерфейса
+и сохранения сценария в журнале.
+"""
 
 from dataclasses import asdict, dataclass
 from math import ceil, floor, isfinite
@@ -30,12 +35,16 @@ def _number(data, key, label, low, high, *, default=None):
 
 
 def _moisture_bounds(center, error):
+    """Строит интервал по абсолютной погрешности в процентных пунктах."""
     return max(0.0, center - error), min(_MAX_MOISTURE, center + error)
 
 
 def _resolved_cap(rules, chosen, label):
+    """Выбирает температурный предел из ориентиров для конкретной партии."""
     if not rules:
         return None, None, chosen
+    # Каждая строка задаёт диапазон верхних пределов. В пересечении правил
+    # берём наиболее строгий максимум и используем нижний ориентир по умолчанию.
     low, high = min(rule.low for rule in rules), min(rule.high for rule in rules)
     if chosen is None:
         return low, high, low
@@ -64,6 +73,7 @@ def resolve_limits(inputs: dict) -> dict:
     error = _number(inputs, "meter_error", "Погрешность входной пробы, п. п.", 0, 100, default=_METER_ERROR)
     lower, upper = _moisture_bounds(moisture, error) if moisture is not None else (0, _MAX_MOISTURE)
     selected = catalog.active_rules(crop, purpose, use, lower, upper)
+    # Толщина должна оставаться допустимой для каждой ветви влажности пробы.
     layer_min = max((r.low for r in selected["layer"]), default=None)
     layer_max = min((r.high for r in selected["layer"]), default=None)
     air_choice = _number(inputs, "air_limit", "Предельная температура агента, °C", -80, 145)
@@ -142,6 +152,8 @@ def resolve_limits(inputs: dict) -> dict:
 
 @dataclass(frozen=True)
 class _Case:
+    """Нормализованные условия прохода, общие для всех кандидатов подбора."""
+
     passport: catalog.Passport
     variant: catalog.Isotherm | None
     crop: str
@@ -181,6 +193,8 @@ def _case(inputs: dict) -> _Case:
     ambient_rh = _number(inputs, "ambient_rh", "Относительная влажность воздуха, %", 0, 100)
     pressure = _number(inputs, "atmospheric_kpa", "Атмосферное давление, кПа", 50, 120, default=101.325)
     outside = outside_air(ambient_temp, ambient_rh, pressure) if ambient_temp is not None and ambient_rh is not None else None
+    # Абсолютное давление участвует в расчёте свойств воздуха.
+    # Давление в горячей камере проверяем отдельно по ориентиру продувки.
     chosen_pressure = _number(inputs, "pressure_kpa", "Давление в горячей камере, кПа", 0, 10)
     pressure_reference = inputs.get("pressure_reference")
     if pressure_reference is not None:
@@ -247,6 +261,7 @@ class _Settings:
 
     @property
     def agent(self) -> float:
+        """Для физического прогноза отдаёт приоритет измеренной температуре агента."""
         return self.air if self.measured_air is None else self.measured_air
 
     def as_dict(self, case):
@@ -294,6 +309,7 @@ def _individual_frequencies(data, group):
 
 
 def _drive_pct(data, key, group, label, nominal_hz):
+    """Приводит режим группы к процентам от номинальной частоты."""
     value = _number(data, key + "_pct", f"Обороты {label}, % номинала", 0, 100)
     if nominal_hz is None or value is not None:
         return value
@@ -338,8 +354,11 @@ class _Prediction:
 
 
 def _compute(case, settings, moisture, *, precise=False) -> _Prediction:
+    """Проводит зерно через последовательность зон из паспорта."""
     grain_in = Grain.from_percent(moisture, case.grain_temp)
     speed = case.speed_max * settings.speed / 100
+    # Объём слоя за час даёт расход влажного зерна. Расход сухого вещества
+    # сохраняется в каждой зоне, пока масса воды в зерне меняется.
     wet_flow = case.width * settings.layer / 1000 * case.density * speed
     dry_flow = wet_flow * (1 - moisture / 100)
     cooling_air = case.outside
@@ -363,6 +382,7 @@ def _compute(case, settings, moisture, *, precise=False) -> _Prediction:
         zones = []
         peak = grain.temperature_c
         for zone in physical_zones:
+            # Время пребывания равно длине зоны в метрах, делённой на скорость в м/ч.
             hours = zone.length_m / speed
             air = cooling_air if zone.cooling else hot_air
             volume = zone.nominal_air_m3h * (settings.cooling if zone.cooling else settings.fan) / 100
@@ -374,6 +394,8 @@ def _compute(case, settings, moisture, *, precise=False) -> _Prediction:
             peak = max(peak, transfer.peak_c)
             zones.append(_ZonePrediction(zone.label, hours, grain.moisture_pct, grain.temperature_c, volume))
 
+        # Возвращаем долю выхлопа охладительной зоны. Доступный расход этого
+        # выхлопа ограничивает долю возврата в горячем потоке.
         fraction = min(1.0, cold_mass / hot_mass) if humid_air_active else 0.0
         if case.recirculation_fraction is not None:
             if case.recirculation_fraction > fraction + _SLIDER_EPS:
@@ -399,12 +421,14 @@ def _compute(case, settings, moisture, *, precise=False) -> _Prediction:
 
 
 def _required_water(case):
+    """Масса воды в кг, которую нужно убрать из тонны входного зерна."""
     if case.moisture is None or case.target is None:
         return None
     return max(0.0, 1000 * (case.moisture - case.target) / (100 - case.target))
 
 
 def _base_result(case, status, *, notes=(), basis="Частичный расчёт"):
+    """Готовит общий формат ответа и снимки данных расчёта для истории."""
     passport = asdict(case.passport)
     passport.update(
         active_max_speed_mh=case.speed_max, active_width_m=case.width,
@@ -456,11 +480,13 @@ def _missing(case):
 
 
 def _bounds(case, settings, nominal, *, precise):
+    """Пересчитывает влияние погрешности входного измерения на одной уставке."""
     low, high = _moisture_bounds(case.moisture, case.meter_error)
     if low == high:
         return ((case.moisture, nominal),)
     values = [(low, high)]
-    # При наличии перегиба проверяем также промежуточные точки входной полосы.
+    # В точном расчёте проверяем середины обеих половин интервала вместе
+    # с его границами и номиналом. Это конечный набор проверенных входов.
     if precise:
         values.append(((low + case.moisture) / 2, (high + case.moisture) / 2))
     result = [(case.moisture, nominal)]
@@ -472,6 +498,7 @@ def _bounds(case, settings, nominal, *, precise):
 
 
 def _violation(case, settings, calculations, *, precise=True, measured_pressure=None):
+    """Возвращает первое нарушенное ограничение по уставкам или прогнозу."""
     limits = case.limits
     if settings.fan == 0 and settings.agent > case.ambient_temp + _SLIDER_EPS:
         return "Нагрев требует работающей горячей группы вентиляторов"
@@ -488,6 +515,8 @@ def _violation(case, settings, calculations, *, precise=True, measured_pressure=
         limits["pressure_min_kpa"] - _SLIDER_EPS <= estimated_pressure <= limits["pressure_max_kpa"] + _SLIDER_EPS
     ):
         return "Расчётное давление за пределами ориентира продувки"
+    # На быстром этапе маленький запас сохраняет пограничные кандидаты.
+    # Окончательный расчёт проверяет их с числовым допуском сравнения.
     heat_margin = _SLIDER_EPS if precise else 0.1
     temp_margin = _SLIDER_EPS if precise else 0.05
     moisture_margin = _SLIDER_EPS if precise else _COARSE_MOISTURE_MARGIN
@@ -508,6 +537,7 @@ def _violation(case, settings, calculations, *, precise=True, measured_pressure=
 
 
 def _pressure_for(case, settings):
+    """Оценивает давление для опорного слоя по оборотам и температуре воздуха."""
     if case.pressure_reference is None:
         return None
     pressure, fan, air, layer = case.pressure_reference
@@ -551,7 +581,12 @@ def _complete(case, settings, calculations, status, *, notes=(), measured_pressu
 
 
 def predict(inputs: dict, settings: dict) -> dict:
-    """Прямой прогноз при уставках, в том числе при превышении ограничений."""
+    """Оценивает выход при заданных уставках и отмечает превышение ограничений.
+
+    Влажность и обороты передаются в процентах, толщина слоя в миллиметрах,
+    насыпная плотность в кг/м³. Результат включает влажность на выходе,
+    диапазон по входной погрешности, длительность и подачу в т/ч.
+    """
     return _with_speed_scale(inputs, lambda case_inputs: _predict(case_inputs, settings))
 
 
@@ -585,6 +620,7 @@ def _predict(inputs: dict, settings: dict) -> dict:
 
 
 def _missing_fan_characteristics(settings):
+    """Проверяет, хватает ли характеристик для расчёта расхода воздуха."""
     damper = _number(settings, "hot_damper_pct", "Открытие горячих заслонок, %", 0, 100)
     missing = []
     if damper not in (None, 100):
@@ -628,6 +664,7 @@ def _hit(prediction, target):
 
 
 def _reference_speed(inputs, case, fixed):
+    """Пересчитывает скорость по устойчивому проходу того же экземпляра сушилки."""
     reference = inputs.get("reference")
     if not reference:
         return None
@@ -676,6 +713,8 @@ def _reference_speed(inputs, case, fixed):
     settings_dict = settings.as_dict(case)
     if any(key in settings_dict and value is not None and value != settings_dict[key] for key, value in fixed.items() if key != "speed_pct"):
         return _base_result(case, "Воздушный режим и слой должны совпадать с опорным проходом")
+    # Считаем требуемую массу испарившейся воды на единицу входной массы.
+    # При той же производительности испарения скорость обратно пропорциональна съёму.
     load = (case.moisture - case.target) / (100 - case.target)
     previous_load = (previous.moisture - previous_out) / (100 - previous_out)
     speed = settings.speed * previous_load / load
@@ -736,7 +775,12 @@ def _reference_speed(inputs, case, fixed):
 
 
 def recommend(inputs: dict) -> dict:
-    """Выбирает уставки на разрешённой дискретной шкале."""
+    """Выбирает уставки на разрешённой дискретной шкале.
+
+    Сценарий задаёт целевую влажность и допуск. Фиксированные уставки сужают
+    перебор. При неполном паспорте доступна поправка по опорному проходу,
+    если условия отличаются только в пределах применимости этой оценки.
+    """
     return _with_speed_scale(inputs, _recommend)
 
 
@@ -812,6 +856,8 @@ def _recommend(inputs: dict) -> dict:
     best_rank = None
     reachable_low, reachable_high = None, None
     violations = {}
+    # При фиксированной ширине и плотности подача пропорциональна скорости,
+    # умноженной на толщину слоя. Сначала проверяем варианты с большей подачей.
     scan = sorted(((s * layer, s, layer) for s in speeds for layer in layers), reverse=True)
     for mass_index, speed, depth in scan:
         if best_rank is not None and best_rank[0] < 2:
@@ -824,6 +870,8 @@ def _recommend(inputs: dict) -> dict:
                     if air > air_cap or (fan == 0 and air > case.ambient_temp):
                         continue
                     try:
+                        # Быстрый проход сокращает число точных интегрирований.
+                        # Пограничные варианты проходят повторную проверку ниже.
                         approx = _compute(case, settings, case.moisture)
                         margin = _COARSE_MOISTURE_MARGIN
                         almost_hits = target[0] - margin <= approx.moisture <= target[1] + margin
@@ -910,11 +958,13 @@ def _recommend(inputs: dict) -> dict:
 
 
 def _rank(prediction, low, high, mass_index, target, center):
+    """Ранжирует попадание диапазона, номинальное попадание и ближайший выход."""
     error = abs(prediction.moisture - center)
     if target[0] - _SLIDER_EPS <= low and high <= target[1] + _SLIDER_EPS:
         return 0, (-mass_index, error, prediction.heating_kw)
     if _hit(prediction, target):
         return 1, (-mass_index, error, prediction.heating_kw)
+    # Если цель недостижима, сначала минимизируем отклонение влажности.
     return 2, (error, -mass_index, prediction.heating_kw)
 
 
@@ -934,6 +984,7 @@ def _could_improve(best, mass_index, error, almost_hits, moisture_low, moisture_
 
 
 def _with_speed_scale(inputs, calculate):
+    """Использует активную шкалу или показывает расчёты по двум источникам скорости."""
     passport = catalog.model_for(inputs.get("machine_model", ""))
     explicit = inputs.get("max_speed_mh") not in (None, "")
     result = calculate(inputs)

@@ -13,6 +13,8 @@ _AIR_GAS_CONSTANT = 0.287042
 
 @dataclass(frozen=True)
 class Air:
+    """Состояние воздуха. Влагосодержание задано в кг пара на кг сухого воздуха."""
+
     temperature_c: float
     humidity_ratio: float
     pressure_kpa: float
@@ -23,6 +25,7 @@ class Air:
 
     @property
     def dry_density(self) -> float:
+        """Масса сухого воздуха в килограммах на кубометр влажной смеси."""
         return self.pressure_kpa / (
             _AIR_GAS_CONSTANT * (self.temperature_c + 273.15)
             * (1 + 1.607858 * self.humidity_ratio)
@@ -31,20 +34,26 @@ class Air:
 
 @dataclass(frozen=True)
 class Grain:
+    """Состояние зерна. Влажность на сухой основе задана в кг воды на кг сухого вещества."""
+
     dry_basis: float
     temperature_c: float
 
     @classmethod
     def from_percent(cls, moisture_pct: float, temperature_c: float) -> "Grain":
+        """Переводит показание влагомера в долю воды по отношению к сухому зерну."""
         return cls(moisture_pct / (100 - moisture_pct), temperature_c)
 
     @property
     def moisture_pct(self) -> float:
+        """Возвращает массовую долю воды в процентах от полной массы зерна."""
         return 100 * self.dry_basis / (1 + self.dry_basis)
 
 
 @dataclass(frozen=True)
 class Isotherm:
+    """Коэффициенты модифицированной изотермы Хендерсона и их источник."""
+
     key: str
     label: str
     a: float
@@ -56,6 +65,8 @@ class Isotherm:
 
 @dataclass(frozen=True)
 class ZoneTransfer:
+    """Состояние зерна и выхлопного воздуха после прохождения одной зоны."""
+
     grain: Grain
     exhaust_humidity: float
     exhaust_enthalpy: float
@@ -82,16 +93,19 @@ def saturation_pressure(temperature_c: float) -> float:
 
 
 def humidity_ratio(vapor_pressure: float, pressure: float) -> float:
+    """Переводит парциальное и полное давления в массовое влагосодержание."""
     if not 0 <= vapor_pressure < pressure:
         raise ValueError("Давление водяного пара выходит за границы расчёта")
     return 0.621945 * vapor_pressure / (pressure - vapor_pressure)
 
 
 def air_enthalpy(temperature_c: float, water: float) -> float:
+    """Энтальпия сухого воздуха и водяного пара в кДж на кг сухого воздуха."""
     return _DRY_AIR_CP * temperature_c + water * (_WATER_LATENT_HEAT + _VAPOR_CP * temperature_c)
 
 
 def outside_air(temperature_c: float, humidity_pct: float, pressure_kpa: float) -> Air:
+    """Вычисляет состояние наружного воздуха по температуре, RH и абсолютному давлению."""
     vapor_pressure = humidity_pct / 100 * saturation_pressure(temperature_c)
     return Air(temperature_c, humidity_ratio(vapor_pressure, pressure_kpa), pressure_kpa)
 
@@ -107,11 +121,17 @@ def integrate_zone(
     *,
     precise: bool,
 ) -> ZoneTransfer:
-    """Интегрирует балансы (2) и восстанавливает состояние выхлопа."""
+    """Интегрирует связанные балансы воды и энергии за время пребывания в зоне.
+
+    Оба массовых расхода заданы по сухому веществу в кг/ч. Аргумент precise
+    уменьшает начальный шаг интегрирования для окончательной проверки уставок.
+    """
     if dry_air_kg_h == 0:
         return ZoneTransfer(inlet, air.humidity_ratio, air.enthalpy, inlet.temperature_c)
 
     dry_resident_mass = dry_grain_kg_h * duration_h
+    # Эффективный контакт зависит от массы зерна внутри зоны и расхода воздуха.
+    # expm1 сохраняет точность при малом контакте, когда экспонента близка к единице.
     fraction = -expm1(-exchange_k * dry_resident_mass / dry_air_kg_h)
     contact = fraction * dry_air_kg_h / dry_resident_mass
     air_cp = _DRY_AIR_CP + _VAPOR_CP * air.humidity_ratio
@@ -133,6 +153,8 @@ def integrate_zone(
         vapor_pressure = saturation * saturation_pressure(temp)
         if vapor_pressure >= source_pressure:
             raise ArithmeticError
+        # Знак разности влагосодержаний задаёт направление переноса воды.
+        # При испарении часть тепла воздуха расходуется на парообразование.
         delta = 0.621945 * vapor_pressure / (source_pressure - vapor_pressure) - air_water
         latent = _WATER_LATENT_HEAT + latent_slope * temp
         return (
@@ -141,6 +163,7 @@ def integrate_zone(
         )
 
     def step(w: float, t: float, h: float) -> tuple[float, float]:
+        """Делает совместный шаг Рунге–Кутты четвёртого порядка."""
         aw, at = slope(w, t)
         bw, bt = slope(w + h * aw / 2, t + h * at / 2)
         cw, ct = slope(w + h * bw / 2, t + h * bt / 2)
@@ -152,8 +175,8 @@ def integrate_zone(
 
     water, temp = inlet.dry_basis, inlet.temperature_c
     peak = temp
-    # Масштаб времени учитывает контакт и температуру агента. При длинных
-    # участках интегрирование завершается после установления равновесия.
+    # Начальный шаг зависит от времени пребывания и коэффициента контакта.
+    # На длинном участке расчёт можно завершить, когда состояние почти установилось.
     interval = 0.065 if precise else 0.32
     steps = max(3, ceil(duration_h * max(1.0, contact) / interval))
     h = duration_h / steps
@@ -176,6 +199,7 @@ def integrate_zone(
         water, temp = new_w, new_t
         elapsed += trial
 
+    # Выхлоп получает потерянные зерном воду и тепло в пересчёте на кг сухого воздуха.
     ratio = dry_grain_kg_h / dry_air_kg_h
     grain_heat_in = (solid_cp + water_cp * inlet.dry_basis) * inlet.temperature_c
     grain_heat_out = (solid_cp + water_cp * water) * temp

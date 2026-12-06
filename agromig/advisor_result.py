@@ -1,3 +1,5 @@
+"""Представление результата численной модели в карточке сценария."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -19,6 +21,7 @@ _SETTING_ROWS = (
 
 
 class ResultPanel(QWidget):
+    """Показывает уставки, прогноз после охлаждения и значения по зонам."""
     def __init__(self) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
@@ -81,6 +84,7 @@ class ResultPanel(QWidget):
         self.render({})
 
     def render(self, result: dict[str, Any]) -> None:
+        """Форматирует словарь модели. Пустой результат очищает прежний прогноз."""
         settings = result.get("settings") or {}
         limits = result.get("limits") or {}
         self.settings.setVisible(bool(settings))

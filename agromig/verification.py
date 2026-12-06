@@ -19,6 +19,11 @@ def _sample(run, side, chosen=None):
 
 
 def _actual_settings(run, inlet, outlet):
+    """Находит единый фактический режим на всём отрезке между пробами.
+
+    Границы берутся из времени отбора. Пересечения, пропуски и переходные
+    режимы мешают привязать пару к установившемуся прогнозу.
+    """
     start, end = timestamp(inlet.get("time")), timestamp(outlet.get("time"))
     if start is None or end is None or end <= start:
         raise RepositoryError("Для привязки нужны времена обеих проб, выходная проба должна быть позже входной.")
@@ -32,6 +37,7 @@ def _actual_settings(run, inlet, outlet):
     matched = []
     for i, (a, b, row) in enumerate(intervals):
         next_start = intervals[i + 1][0] if i + 1 < len(intervals) else None
+        # При открытом конце действуют предыдущие уставки до следующей записи.
         until = b or next_start
         if a >= end or (until is not None and until <= start):
             continue
@@ -63,6 +69,7 @@ def _simulated(run, inlet, outlet):
 
 
 def _measured_conditions(readings, inlet, outlet):
+    """Усредняет показания агента и давления за установившийся проход."""
     start, end = timestamp(inlet["time"]), timestamp(outlet["time"])
     temperatures, pressures = {}, []
     for row in readings:
@@ -76,6 +83,8 @@ def _measured_conditions(readings, inlet, outlet):
             pressures.append(row["value"] / (1000 if unit == "Па" else 1))
     values = []
     for channels in temperatures.values():
+        # Для пары датчиков сначала получаем одно среднее, чтобы такая запись
+        # имела одинаковый вес с одиночным средним, снятым с панели.
         if "air_left" in channels and "air_right" in channels:
             values.append((channels["air_left"] + channels["air_right"]) / 2)
         elif "air_avg" in channels:
@@ -89,6 +98,7 @@ def _measured_conditions(readings, inlet, outlet):
 
 
 def reference_snapshot(repo, run, sample_id=None):
+    """Фиксирует пробы и уставки завершённого устойчивого прохода для поправки скорости."""
     inlet, outlet = _sample(run, "in", sample_id), _sample(run, "out")
     if _simulated(run, inlet, outlet):
         raise RepositoryError("Для опорного прохода нужны производственные измерения.")
@@ -103,6 +113,11 @@ def reference_snapshot(repo, run, sample_id=None):
 
 
 def compare(repo, run, scenario, inlet_id, outlet_id, same_portion=False):
+    """Сравнивает сохранённую рекомендацию с прогнозом по факту и выходной пробой.
+
+    Совпадение порции подтверждает оператор. Прогноз по факту строится заново
+    по записанным уставкам, а исходная рекомендация сохраняется для сравнения.
+    """
     inlet, outlet = _sample(run, "in", inlet_id), _sample(run, "out", outlet_id)
     if scenario.get("run_id") != run["id"]:
         raise RepositoryError("Сохраните связь сценария с этим проходом в программе расчёта.")
@@ -163,6 +178,8 @@ def compare(repo, run, scenario, inlet_id, outlet_id, same_portion=False):
         return result
     measured, error = result["measured"], result["meter_error_out"]
     low, high = prediction["moisture_low"], prediction["moisture_high"]
+    # Положительная знаковая ошибка означает, что прогноз влажнее замера.
+    # Зазор между диапазонами равен нулю, когда они пересекаются.
     result.update(signed_error=prediction["moisture_out"] - measured,
                   interval_gap=max(0.0, low - measured - error, measured - error - high),
                   comparable=not reasons)
